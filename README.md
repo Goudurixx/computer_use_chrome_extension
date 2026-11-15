@@ -1,179 +1,91 @@
-# Anthropic Computer Use Demo + Chrome Extension Bridge
+# Computer Use Chrome Extension Bridge
 
-> [!NOTE]
-> Now featuring support for the new Claude 4 models! The latest Claude Sonnet 4.5 (claude-sonnet-4-5-20250929) is now the default model, with Claude Sonnet 4 (claude-sonnet-4-20250514), Claude Opus 4 (claude-opus-4-20250514), and the new Claude Haiku 4.5 (claude-haiku-4-5-20251001) also available. These models bring next-generation capabilities with the updated str_replace_based_edit_tool that replaces the previous str_replace_editor tool. The undo_edit command has been removed in this latest version for a more streamlined experience.
+A Manifest V3 Chrome extension that lets a local planner drive the browser: a side panel sends a task, a Python WebSocket server turns it into browser actions (with Claude Computer Use when an API key is set, otherwise a simple rule-based planner), and the extension executes them in the active tab.
 
-> [!CAUTION]
-> Computer use is a beta feature. Please be aware that computer use poses unique risks that are distinct from standard API features or chat interfaces. These risks are heightened when using computer use to interact with the internet. To minimize risks, consider taking precautions such as:
->
-> 1. Use a dedicated virtual machine or container with minimal privileges to prevent direct system attacks or accidents.
-> 2. Avoid giving the model access to sensitive data, such as account login information, to prevent information theft.
-> 3. Limit internet access to an allowlist of domains to reduce exposure to malicious content.
-> 4. Ask a human to confirm decisions that may result in meaningful real-world consequences as well as any tasks requiring affirmative consent, such as accepting cookies, executing financial transactions, or agreeing to terms of service.
->
-> In some circumstances, Claude will follow commands found in content even if it conflicts with the user's instructions. For example, instructions on webpages or contained in images may override user instructions or cause Claude to make mistakes. We suggest taking precautions to isolate Claude from sensitive data and actions to avoid risks related to prompt injection.
->
-> Finally, please inform end users of relevant risks and obtain their consent prior to enabling computer use in your own products.
+<p align="center">
+  <img src="docs/images/sidepanel.png" alt="Side panel showing the Computer Use Agent UI with a sample flight search task and its activity log" width="300">
+</p>
+<p align="center"><em>Side panel with sample data (a demo state, not a recorded run).</em></p>
 
-This repository helps you get started with computer use on Claude, with reference implementations of:
+> **Status: prototype.** The bridge and the action pipeline run end to end, but the Claude-driven loop is not closed yet. See [Status and known gaps](#status-and-known-gaps).
 
-- Build files to create a Docker container with all necessary dependencies
-- A computer use agent loop using the Claude API, Bedrock, or Vertex to access Claude 3.5 Sonnet, Claude 3.7 Sonnet, Claude Sonnet 4, Claude Opus 4, and Claude Haiku 4.5 models
-- Anthropic-defined computer use tools
-- A streamlit app for interacting with the agent loop
+## How it's built
 
-Please use [this form](https://forms.gle/BT1hpBrqDPDUrCqo7) to provide feedback on the quality of the model responses, the API itself, or the quality of the documentation - we cannot wait to hear from you!
+```mermaid
+flowchart LR
+    UI["Side panel<br/>sidepanel/index.js"] -- "chrome.runtime ui_task" --> BG["Background service worker<br/>background.js"]
+    BG -- "WebSocket ws://127.0.0.1:8765<br/>task" --> SRV["Planner server<br/>client/server.py"]
+    SRV -- "Claude Computer Use API<br/>(if ANTHROPIC_API_KEY)" --> API[("Anthropic API")]
+    SRV -. "fallback: rule-based planner" .-> SRV
+    SRV -- "action JSON<br/>navigate / find / type / click / submit" --> BG
+    BG -- "chrome.tabs.sendMessage" --> CS["Content script<br/>content/content.js"]
+    CS -- "DOM actions" --> PAGE[("Web page")]
+    BG -- "result / status" --> UI
+```
 
-> [!IMPORTANT]
-> The Beta API used in this reference implementation is subject to change. Please refer to the [API release notes](https://docs.claude.com/en/release-notes/api) for the most up-to-date information.
+What lives where:
 
-> [!IMPORTANT]
-> The components are weakly separated: the agent loop runs in the container being controlled by Claude, can only be used by one session at a time, and must be restarted or reset between sessions if necessary.
+- **`background.js`**: owns the single WebSocket connection to the Python server (retries on ports 8765 to 8769), routes side panel messages, handles tab-level actions (`navigate`, `switchTab`, `getActiveTab`), and forwards everything else to the content script of the target tab. It also drops duplicate action IDs for 60 seconds.
+- **`content/content.js`**: the DOM executor. Supports `find`, `click`, `type`, `submit`, `scroll` and `getHTML` by CSS selector.
+- **`sidepanel/`**: a small status and test-task UI. It shows the connection state, sends a task, and logs what comes back.
+- **`client/server.py`**: an `asyncio` WebSocket server (`websockets` 12). Without an API key it uses a fallback planner (`plan_actions_simple`). With a key it runs a Claude loop using the `computer_20250124` tool and maps `screenshot`, `left_click`, `type` and `navigate` to extension actions.
+- **`manifest.json`**, **`package.json`**, **`dist/sidepanel.bundle.js`**: the MV3 manifest, and a Rollup build of the side panel script.
 
-## Quickstart (no Docker)
+## Features
 
-We now run everything locally. The Python service only translates natural language into browser actions; Chrome executes those via the extension.
+- Side panel task entry with live connection status and an activity log
+- Local WebSocket bridge between the browser and a Python planner, with reconnect and port fallback
+- Primitive DOM actions in the content script: find, click, type, submit, scroll, read HTML
+- Tab actions in the background worker: navigate (debounced), switch tab, read the active tab
+- Optional Claude Computer Use planning, with a rule-based fallback when no key is set
 
-1) Build the extension UI
+## Tech stack
+
+- JavaScript (Chrome Extension MV3, service worker, content script), Rollup 4 for the side panel bundle
+- Python 3, `websockets` 12, `anthropic` SDK, `python-dotenv`
+- Anthropic Computer Use beta tool (`computer_20250124`) for the planner
+
+## Getting started
+
+Requirements: Node.js with npm, Python 3, and Google Chrome.
+
 ```sh
+# 1. Build the side panel bundle
 npm install
 npm run build
-```
 
-2) Python planner service
-```sh
+# 2. Start the planner server (listens on ws://127.0.0.1:8765)
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r client/requirements.txt
-export ANTHROPIC_API_KEY=your_key_here   # optional; falls back to simple rules
-python client/server.py                  # listens on ws://127.0.0.1:8765
-```
-
-3) Load the extension
-- Open `chrome://extensions`, enable Developer Mode, Load Unpacked, select this folder
-- Open the side panel, enter a task
-
-### Bedrock
-
-> [!TIP]
-> To use the new Claude 3.7 Sonnet on Bedrock, you first need to [request model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access-modify.html).
-
-You'll need to pass in AWS credentials with appropriate permissions to use Claude on Bedrock.
-You have a few options for authenticating with Bedrock. See the [boto3 documentation](https://boto3.amazonaws.com/v1/documentation/api/latest/guide/credentials.html#environment-variables) for more details and options.
-
-#### Option 1: (suggested) Use the host's AWS credentials file and AWS profile
-
-```bash
-export AWS_PROFILE=<your_aws_profile>
-docker run \
-    -e API_PROVIDER=bedrock \
-    -e AWS_PROFILE=$AWS_PROFILE \
-    -e AWS_REGION=us-west-2 \
-    -v $HOME/.aws:/home/computeruse/.aws \
-    -v $HOME/.anthropic:/home/computeruse/.anthropic \
-    -p 5900:5900 \
-    -p 8501:8501 \
-    -p 6080:6080 \
-    -p 8080:8080 \
-    -it ghcr.io/anthropics/anthropic-quickstarts:computer-use-demo-latest
-```
-
-Once the container is running, see the [Accessing the demo app](#accessing-the-demo-app) section below for instructions on how to connect to the interface.
-
-#### Option 2: Use an access key and secret
-
-```bash
-export AWS_ACCESS_KEY_ID=%your_aws_access_key%
-export AWS_SECRET_ACCESS_KEY=%your_aws_secret_access_key%
-export AWS_SESSION_TOKEN=%your_aws_session_token%
-docker run \
-    -e API_PROVIDER=bedrock \
-    -e AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID \
-    -e AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY \
-    -e AWS_SESSION_TOKEN=$AWS_SESSION_TOKEN \
-    -e AWS_REGION=us-west-2 \
-    -v $HOME/.anthropic:/home/computeruse/.anthropic \
-    -p 5900:5900 \
-    -p 8501:8501 \
-    -p 6080:6080 \
-    -p 8080:8080 \
-    -it ghcr.io/anthropics/anthropic-quickstarts:computer-use-demo-latest
-```
-
-Once the container is running, see the [Accessing the demo app](#accessing-the-demo-app) section below for instructions on how to connect to the interface.
-
-### Vertex
-
-You'll need to pass in Google Cloud credentials with appropriate permissions to use Claude on Vertex.
-
-```bash
-docker build . -t computer-use-demo
-gcloud auth application-default login
-export VERTEX_REGION=%your_vertex_region%
-export VERTEX_PROJECT_ID=%your_vertex_project_id%
-docker run \
-    -e API_PROVIDER=vertex \
-    -e CLOUD_ML_REGION=$VERTEX_REGION \
-    -e ANTHROPIC_VERTEX_PROJECT_ID=$VERTEX_PROJECT_ID \
-    -v $HOME/.config/gcloud/application_default_credentials.json:/home/computeruse/.config/gcloud/application_default_credentials.json \
-    -p 5900:5900 \
-    -p 8501:8501 \
-    -p 6080:6080 \
-    -p 8080:8080 \
-    -it computer-use-demo
-```
-
-Once the container is running, see the [Accessing the demo app](#accessing-the-demo-app) section below for instructions on how to connect to the interface.
-
-This example shows how to use the Google Cloud Application Default Credentials to authenticate with Vertex.
-You can also set `GOOGLE_APPLICATION_CREDENTIALS` to use an arbitrary credential file, see the [Google Cloud Authentication documentation](https://cloud.google.com/docs/authentication/application-default-credentials#GAC) for more details.
-
-### Accessing the demo app
-
-Once the container is running, open your browser to [http://localhost:8080](http://localhost:8080) to access the combined interface that includes both the agent chat and desktop view.
-
-### Chrome Extension bridge
-
-The MV3 background connects to `ws://127.0.0.1:8765` and forwards actions to tabs/content scripts. The sidepanel sends tasks to the background.
-
-- WebSocket: `ws://127.0.0.1:8765` (configurable via `PC_SERVER_PORT` in the server)
-- Supported actions map 1:1 to the extension primitives below
-
-The container stores settings like the API key and custom system prompt in `~/.anthropic/`. Mount this directory to persist these settings between container runs.
-
-Deprecated: Docker, Streamlit desktop demo, and noVNC are no longer required for this adapter.
-
-## Screen size
-
-Environment variables `WIDTH` and `HEIGHT` can be used to set the screen size. For example:
-
-```bash
-docker run \
-    -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY \
-    -v $HOME/.anthropic:/home/computeruse/.anthropic \
-    -p 5900:5900 \
-    -p 8501:8501 \
-    -p 6080:6080 \
-    -p 8080:8080 \
-    -e WIDTH=1920 \
-    -e HEIGHT=1080 \
-    -it ghcr.io/anthropics/anthropic-quickstarts:computer-use-demo-latest
-```
-
-We do not recommend sending screenshots in resolutions above [XGA/WXGA](https://en.wikipedia.org/wiki/Display_resolution_standards#XGA) to avoid issues related to [image resizing](https://docs.claude.com/en/docs/build-with-claude/vision#evaluate-image-size).
-Relying on the image resizing behavior in the API will result in lower model accuracy and slower performance than implementing scaling in your tools directly. The `computer` tool implementation in this project demonstrates how to scale both images and coordinates from higher resolutions to the suggested resolutions.
-
-When implementing computer use yourself, we recommend using XGA resolution (1024x768):
-
-- For higher resolutions: Scale the image down to XGA and let the model interact with this scaled version, then map the coordinates back to the original resolution proportionally.
-- For lower resolutions or smaller devices (e.g. mobile devices): Add black padding around the display area until it reaches 1024x768.
-
-## Development
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r client/requirements.txt
-npm install && npm run build
+export ANTHROPIC_API_KEY=your_key_here   # optional; without it the rule-based fallback runs
 python client/server.py
 ```
+
+3. In Chrome, open `chrome://extensions`, enable Developer mode, click **Load unpacked** and select this folder.
+4. Open the side panel from the toolbar, check that it says **Connected**, and enter a task.
+
+Environment variables: `PC_SERVER_PORT` changes the server port (default `8765`). The planner also reads `ANTHROPIC_API_KEY` from the environment or a `.env` file.
+
+## Status and known gaps
+
+What was checked: the server starts, answers `ping`, and returns a plan and actions for a task when no API key is set (checked with a local WebSocket client). The extension itself and the Claude-driven loop were not run, because no Chrome session or API key was available for this write-up.
+
+Known gaps in the current code:
+
+- **The server never receives action results.** The background worker sends results only to the side panel, so `wait_for_browser_response` in `client/server.py` is a placeholder that returns fixed text. The Claude loop is therefore open-loop.
+- The `screenshot` action is mapped to `getHTML`, not to a real screenshot.
+- `left_click` ignores its coordinates and clicks a hard-coded selector.
+- `upload` is not implemented in the content script.
+- `manifest.json` lists `images/icon*.png` for the toolbar icon, and those files are not in the repo.
+- The setup text in the side panel mentions `client/agent.py`, which does not exist.
+
+## Upstream: Anthropic's computer-use demo
+
+The Docker-based computer-use demo is Anthropic's [computer-use-demo quickstart](https://github.com/anthropics/anthropic-quickstarts/tree/main/computer-use-demo) (MIT, Copyright 2024 Anthropic, PBC). Its `Dockerfile` and `image/entrypoint.sh` were adapted here, and the entrypoint also starts this extension's planner server next to the upstream services.
+
+This repo does not include the upstream `computer_use_demo/` package or the `image/*.sh` service scripts that those files expect, so the Docker build and container entrypoint do not run as-is. They are kept for reference. The upstream README (the Docker, Bedrock and Vertex instructions) is the reference for that path.
+
+## License
+
+The upstream demo is MIT-licensed. This repository has no license file of its own yet.

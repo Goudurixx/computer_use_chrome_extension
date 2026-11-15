@@ -1,0 +1,223 @@
+/* Side panel styles. Dark theme, tuned for a 400px-wide Chrome side panel. */
+
+:root {
+  --bg: #05070b;
+  --surface: #0b0f17;
+  --surface-2: #111726;
+  --border: #1d2535;
+  --text: #e6e9f0;
+  --muted: #8a93a8;
+  --accent: #7dd3fc;
+  --accent-ink: #04111a;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --radius: 10px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  min-height: 100vh;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+body > p {
+  margin: -8px 0 0;
+  color: var(--muted);
+}
+
+h3 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Cards */
+.status-section,
+.task-section,
+.logs-section,
+.instructions {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+/* Connection status */
+.status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.status-indicator::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-indicator.connected {
+  color: var(--ok);
+}
+
+.status-indicator.connected::before {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+
+.status-indicator.disconnected {
+  color: var(--bad);
+}
+
+.status-indicator.disconnected::before {
+  background: var(--bad);
+}
+
+/* Task input */
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+textarea::placeholder {
+  color: #5b6478;
+}
+
+textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.15);
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button.primary:disabled {
+  background: var(--surface-2);
+  color: #5b6478;
+  cursor: not-allowed;
+}
+
+/* Activity log */
+.logs-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.logs-section h3 {
+  margin-bottom: 8px;
+}
+
+.logs-container {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 230px;
+  padding: 8px;
+  mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  border-radius: 8px;
+  background: #070a10;
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.log-entry {
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(138, 147, 168, 0.12);
+  overflow-wrap: anywhere;
+}
+
+.log-entry:last-child {
+  border-bottom: 0;
+}
+
+.log-info {
+  color: #c3cad9;
+}
+
+.log-success {
+  color: var(--ok);
+}
+
+.log-warning {
+  color: var(--warn);
+}
+
+.log-error {
+  color: var(--bad);
+}
+
+/* Setup instructions */
+.instructions ol {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.instructions li + li {
+  margin-top: 4px;
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
