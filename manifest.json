@@ -1,38 +1,18 @@
 {
-  "name": "Claude Computer Use Demo",
-  "version": "0.1",
+  "name": "Claude Browser Agent",
+  "version": "0.2.0",
   "manifest_version": 3,
-  "description": "Pilot Chrome via Claude Computer Use through a local WebSocket server.",
+  "minimum_chrome_version": "118",
+  "description": "Lets Claude carry out a task in its own Chrome tab, through a local server.",
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
-  "permissions": [
-    "sidePanel",
-    "scripting",
-    "activeTab",
-    "tabs",
-    "downloads"
-  ],
-  "host_permissions": [
-    "<all_urls>"
-  ],
-  "content_scripts": [
-    {
-      "matches": ["<all_urls>"],
-      "js": ["content/content.js"],
-      "run_at": "document_idle"
-    }
-  ],
+  "permissions": ["sidePanel", "debugger", "tabs"],
   "side_panel": {
     "default_path": "sidepanel/index.html"
   },
   "action": {
-    "default_icon": {
-      "16": "images/icon16.png",
-      "32": "images/icon32.png",
-      "48": "images/icon48.png",
-      "128": "images/icon128.png"
-    },
-    "default_title": "Open Chat Interface"
+    "default_title": "Open Claude Browser Agent"
   }
 }

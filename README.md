@@ -1,84 +1,85 @@
-# Computer Use Chrome Extension Bridge
+# Claude Browser Agent
 
-A Manifest V3 Chrome extension that lets a local planner drive the browser: a side panel sends a task, a Python WebSocket server turns it into browser actions (with Claude Computer Use when an API key is set, otherwise a simple rule-based planner), and the extension executes them in the active tab.
+[![CI](https://github.com/Goudurixx/computer_use_chrome_extension/actions/workflows/ci.yml/badge.svg)](https://github.com/Goudurixx/computer_use_chrome_extension/actions/workflows/ci.yml)
+
+A Chrome extension that lets Claude carry out a task in your browser. You describe the task in a side panel and list the sites it may use. Claude then reads pages, clicks and types in a tab of its own, through a small Python server on your machine.
 
 <p align="center">
-  <img src="docs/images/sidepanel.png" alt="Side panel showing the Computer Use Agent UI with a sample flight search task and its activity log" width="300">
+  <img src="docs/images/sidepanel.png" alt="Side panel asking the user to allow a click on the Send button of a test form" width="300">
 </p>
-<p align="center"><em>Side panel with sample data (a demo state, not a recorded run).</em></p>
+<p align="center"><em>The panel during an automated test, on a test page.</em></p>
 
-> **Status: prototype.** The bridge and the action pipeline run end to end, but the Claude-driven loop is not closed yet. See [Status and known gaps](#status-and-known-gaps).
-
-## How it's built
-
-```mermaid
-flowchart LR
-    UI["Side panel<br/>sidepanel/index.js"] -- "chrome.runtime ui_task" --> BG["Background service worker<br/>background.js"]
-    BG -- "WebSocket ws://127.0.0.1:8765<br/>task" --> SRV["Planner server<br/>client/server.py"]
-    SRV -- "Claude Computer Use API<br/>(if ANTHROPIC_API_KEY)" --> API[("Anthropic API")]
-    SRV -. "fallback: rule-based planner" .-> SRV
-    SRV -- "action JSON<br/>navigate / find / type / click / submit" --> BG
-    BG -- "chrome.tabs.sendMessage" --> CS["Content script<br/>content/content.js"]
-    CS -- "DOM actions" --> PAGE[("Web page")]
-    BG -- "result / status" --> UI
-```
-
-What lives where:
-
-- **`background.js`**: owns the single WebSocket connection to the Python server (retries on ports 8765 to 8769), routes side panel messages, handles tab-level actions (`navigate`, `switchTab`, `getActiveTab`), and forwards everything else to the content script of the target tab. It also drops duplicate action IDs for 60 seconds.
-- **`content/content.js`**: the DOM executor. Supports `find`, `click`, `type`, `submit`, `scroll` and `getHTML` by CSS selector.
-- **`sidepanel/`**: a small status and test-task UI. It shows the connection state, sends a task, and logs what comes back.
-- **`client/server.py`**: an `asyncio` WebSocket server (`websockets` 12). Without an API key it uses a fallback planner (`plan_actions_simple`). With a key it runs a Claude loop using the `computer_20250124` tool and maps `screenshot`, `left_click`, `type` and `navigate` to extension actions.
-- **`manifest.json`**, **`package.json`**, **`dist/sidepanel.bundle.js`**: the MV3 manifest, and a Rollup build of the side panel script.
-
-## Features
-
-- Side panel task entry with live connection status and an activity log
-- Local WebSocket bridge between the browser and a Python planner, with reconnect and port fallback
-- Primitive DOM actions in the content script: find, click, type, submit, scroll, read HTML
-- Tab actions in the background worker: navigate (debounced), switch tab, read the active tab
-- Optional Claude Computer Use planning, with a rule-based fallback when no key is set
-
-## Tech stack
-
-- JavaScript (Chrome Extension MV3, service worker, content script), Rollup 4 for the side panel bundle
-- Python 3, `websockets` 12, `anthropic` SDK, `python-dotenv`
-- Anthropic Computer Use beta tool (`computer_20250124`) for the planner
+> **Status: prototype.** The whole loop is tested in Chrome against a scripted stand-in for the Claude API. It has not been run with the real API yet.
 
 ## Getting started
 
-Requirements: Node.js with npm, Python 3, and Google Chrome.
+You need Chrome 118 or later, Python 3.10 or later and a [Claude API key](https://platform.claude.com/).
 
 ```sh
-# 1. Build the side panel bundle
-npm install
-npm run build
-
-# 2. Start the planner server (listens on ws://127.0.0.1:8765)
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r client/requirements.txt
-export ANTHROPIC_API_KEY=your_key_here   # optional; without it the rule-based fallback runs
+export ANTHROPIC_API_KEY=your_key_here   # or put it in a .env file
 python client/server.py
 ```
 
-3. In Chrome, open `chrome://extensions`, enable Developer mode, click **Load unpacked** and select this folder.
-4. Open the side panel from the toolbar, check that it says **Connected**, and enter a task.
+1. In Chrome, open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and select this folder. There is nothing to build.
+2. Click the extension's icon to open the side panel. It should say **Connected to Claude**.
+3. Enter a task and the sites it may use, then click **Run task**.
 
-Environment variables: `PC_SERVER_PORT` changes the server port (default `8765`). The planner also reads `ANTHROPIC_API_KEY` from the environment or a `.env` file.
+Chrome shows a "started debugging this browser" bar while a task runs. Pressing Cancel on it, or **Stop** in the panel, ends the task.
 
-## Status and known gaps
+Without an API key the server runs in demo mode: it only opens a web search for your task.
 
-What was checked: the server starts, answers `ping`, and returns a plan and actions for a task when no API key is set (checked with a local WebSocket client). The extension itself and the Claude-driven loop were not run, because no Chrome session or API key was available for this write-up.
+| Variable | Default | |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | | Required, except in demo mode |
+| `CLAUDE_MODEL` | `claude-sonnet-5-6` | Any model that supports the browser use tool |
+| `MAX_TURNS` | `40` | Limit on the number of requests per task |
+| `PC_SERVER_PORT` | `8765` | From 8765 to 8769, the ports the extension tries |
 
-Known gaps in the current code:
+## Safety
 
-- **The server never receives action results.** The background worker sends results only to the side panel, so `wait_for_browser_response` in `client/server.py` is a placeholder that returns fixed text. The Claude loop is therefore open-loop.
-- The `screenshot` action is mapped to `getHTML`, not to a real screenshot.
-- `left_click` ignores its coordinates and clicks a hard-coded selector.
-- `upload` is not implemented in the content script.
-- `manifest.json` lists `images/icon*.png` for the toolbar icon, and those files are not in the repo.
-- The setup text in the side panel mentions `client/agent.py`, which does not exist.
+The agent runs in your real Chrome profile, so on an allowed site it is signed in as you. **Use a separate Chrome profile, without your accounts, for anything you are not watching.**
+
+- **Allowed sites:** pages elsewhere are blocked before they load, links and redirects included. `example.com` covers its subdomains. `*` allows every public site, but not local or private addresses.
+- **Approval:** by default, the panel asks you before each click, key press or form entry.
+- **Its own tabs:** the agent only sees the tab opened for the task, and tabs opened from it.
+- **Local server:** it only listens on your machine and refuses connections from web pages.
+
+What is on the pages it reads, screenshots included, is sent to the Claude API. A page can also contain text written to mislead the agent, so keep the list of sites short.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["Side panel"] <-- "task, approvals, activity" --> BG["Service worker<br/>background.js, browser.js"]
+    BG <-- "WebSocket on 127.0.0.1<br/>actions and results" --> SRV["Python server<br/>client/"]
+    SRV <-- "browser_toolset_20260801" --> API[("Claude API")]
+    BG <-- "chrome.debugger" --> PAGE[("The agent's tab")]
+```
+
+- **`client/server.py`** runs the conversation with Claude, using the SDK's tool runner.
+- **`client/browser.py`** implements Claude's [browser use tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool) by forwarding each action to the extension.
+- **`browser.js`** carries out the actions through the Chrome DevTools Protocol, so clicks and keys are real input events.
+- **`page.js`** runs inside the page, isolated from its scripts, to describe its content and fill in forms.
+- **`sites.js`** decides which addresses are allowed.
+- **`sidepanel/`** is the interface.
+
+## Tests
+
+```sh
+pip install -r requirements-dev.txt
+playwright install chromium
+node --test tests/*.mjs
+python -m pytest tests      # needs port 8765 free
+```
+
+## Limitations
+
+- Content inside iframes is visible on screenshots, but cannot be read as text or by reference.
+- Finding elements by description, zoom, drag and drop, file uploads, console and network access are not implemented. They are reported to Claude as disabled.
+- One task at a time.
 
 ## Upstream: Anthropic's computer-use demo
 
