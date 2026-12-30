@@ -11,6 +11,14 @@ A Chrome extension that lets Claude carry out a task in your browser. You descri
 
 > **Status: prototype.** The whole loop is tested in Chrome against a scripted stand-in for the Claude API. It has not been run with the real API yet.
 
+## What a run looks like
+
+The panel on the left, and what the agent sees on the right, before and after the user allows the click on Send. This is an automated test: the page is a test form and a script plays Claude's part.
+
+<p align="center">
+  <img src="docs/images/run.png" alt="Top: the panel asks to allow a click on Send, with the form filled in. Bottom: the form says thanks and the panel reports that the order is sent" width="700">
+</p>
+
 ## Getting started
 
 You need Chrome 118 or later, Python 3.10 or later and a [Claude API key](https://platform.claude.com/).
