@@ -1,74 +1,77 @@
-// Computer Use Agent Sidepanel
-// This interface shows connection status and allows testing tasks
+const $ = (id) => document.getElementById(id);
+const taskInput = $("task-input");
+const sitesInput = $("sites-input");
+const askInput = $("ask-input");
 
-const taskInput = document.body.querySelector('#task-input');
-const runTaskButton = document.body.querySelector('#run-task');
-const connectionStatus = document.body.querySelector('#connection-status');
-const logsContainer = document.body.querySelector('#logs');
+const STATUS = {
+  claude: "Connected to Claude",
+  demo: "Connected, demo mode (no API key)",
+};
 
-// Communication is routed through the background service worker.
-// The background owns the single WebSocket connection to the Python server.
+let state = { mode: null, running: false };
 
-function addLog(message, type = 'info') {
-  const logEntry = document.createElement('div');
-  logEntry.className = `log-entry log-${type}`;
-  logEntry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
-  logsContainer.appendChild(logEntry);
-  logsContainer.scrollTop = logsContainer.scrollHeight;
+function addLog(text, level = "info") {
+  const entry = document.createElement("div");
+  entry.className = `log-entry log-${level}`;
+  entry.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+  $("logs").append(entry);
+  entry.scrollIntoView({ block: "nearest" });
 }
 
-function updateConnectionStatus(connected) {
-  connectionStatus.textContent = connected ? 'Connected' : 'Disconnected';
-  connectionStatus.className = `status-indicator ${connected ? 'connected' : 'disconnected'}`;
+function render() {
+  const { mode, running } = state;
+  $("connection-status").textContent = STATUS[mode] || "Disconnected";
+  $("connection-status").className = `status-indicator ${mode ? "connected" : "disconnected"}`;
+  $("setup").hidden = mode === "claude";
+  $("run-task").hidden = running;
+  $("stop-task").hidden = !running;
+  const ready = taskInput.value.trim() && (mode === "demo" || sitesInput.value.trim());
+  $("run-task").disabled = !mode || !ready;
 }
 
-function initBackgroundBridge() {
-  // ask background for current status
-  chrome.runtime.sendMessage({ type: 'ui_status' }, (res) => {
-    updateConnectionStatus(res && res.connected);
-  });
-
-  // listen to background status and message events
-  chrome.runtime.onMessage.addListener((event) => {
-    if (!event || typeof event !== 'object') return;
-    if (event.type === 'ws_status') {
-      updateConnectionStatus(!!event.connected);
-      addLog(`WS ${event.connected ? 'connected' : 'disconnected'} (${event.url || ''})`, event.connected ? 'success' : 'warning');
-    }
-    if (event.type === 'ws_message') {
-      addLog(`Received: ${JSON.stringify(event.message)}`, 'info');
-    }
-    if (event.type === 'ws_error') {
-      addLog(`WS Error: ${event.error}`, 'error');
-    }
-  });
+function showQuestion(text) {
+  $("question").hidden = !text;
+  $("question-text").textContent = text || "";
+  if (text) $("deny").focus();
 }
 
-function sendTask(task) {
-  addLog(`Sending task: ${task}`, 'info');
-  chrome.runtime.sendMessage({ type: 'ui_task', task }, (res) => {
-    if (!res || !res.ok) {
-      addLog(`Send failed: ${(res && res.error) || 'unknown error'}`, 'error');
-    }
-  });
+function answer(allowed) {
+  showQuestion(null);
+  chrome.runtime.sendMessage({ type: "ui_answer", allowed });
 }
 
-// Event listeners
-taskInput.addEventListener('input', () => {
-  if (taskInput.value.trim()) {
-    runTaskButton.removeAttribute('disabled');
-  } else {
-    runTaskButton.setAttribute('disabled', '');
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.type === "status") {
+    state = message;
+    render();
+  } else if (message.type === "log") {
+    addLog(message.text, message.level);
+  } else if (message.type === "ask") {
+    showQuestion(message.text);
+    reply(true); // tells the background script that somebody is there to answer
+  } else if (message.type === "done") {
+    showQuestion(null);
+    addLog(message.text, message.level);
   }
 });
 
-runTaskButton.addEventListener('click', () => {
+$("task-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
   const task = taskInput.value.trim();
-  if (task) {
-    sendTask(task);
-  }
+  localStorage.setItem("sites", sitesInput.value);
+  addLog(`Task: ${task}`);
+  const result = await chrome.runtime.sendMessage({
+    type: "ui_task", task, sites: sitesInput.value, ask: askInput.checked,
+  });
+  if (!result?.ok) addLog(result?.error || "Could not start the task.", "error");
 });
+taskInput.addEventListener("input", render);
+sitesInput.addEventListener("input", render);
+$("stop-task").addEventListener("click", () => chrome.runtime.sendMessage({ type: "ui_stop" }));
+$("allow").addEventListener("click", () => answer(true));
+$("deny").addEventListener("click", () => answer(false));
 
-// Initialize
-addLog('Computer Use Agent initialized', 'info');
-initBackgroundBridge();
+sitesInput.value = localStorage.getItem("sites") || "";
+state = await chrome.runtime.sendMessage({ type: "ui_status" });
+showQuestion(state.question);
+render();

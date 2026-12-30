@@ -1,42 +1,52 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
+    <meta charset="utf-8" />
+    <title>Claude Browser Agent</title>
     <link rel="stylesheet" type="text/css" href="index.css" />
   </head>
   <body>
-    <h1>Computer Use Agent</h1>
-    <p>This extension connects to a local WebSocket server to pilot the browser.</p>
-    
+    <h1>Claude Browser Agent</h1>
+    <p>Claude works in a tab of its own, on the sites you list.</p>
+
     <div class="status-section">
-      <h3>Connection Status</h3>
-      <div id="connection-status" class="status-indicator">Disconnected</div>
+      <h3>Server</h3>
+      <div id="connection-status" class="status-indicator disconnected">Disconnected</div>
     </div>
 
-    <div class="task-section">
-      <h3>Test Task</h3>
-      <textarea
-        id="task-input"
-        placeholder='Enter a task like "Find the latest paper on Hugging Face Daily Paper about UI Agents"'
-        cols="30"
-        rows="3"
-      ></textarea>
-      <button id="run-task" class="primary" disabled>Run Task</button>
+    <form id="task-form" class="task-section">
+      <h3><label for="task-input">Task</label></h3>
+      <textarea id="task-input" rows="3" placeholder="Find the most upvoted paper of the day about UI agents"></textarea>
+      <h3><label for="sites-input">Allowed sites</label></h3>
+      <input id="sites-input" type="text" placeholder="huggingface.co, arxiv.org" autocomplete="off" spellcheck="false" />
+      <label class="option"><input id="ask-input" type="checkbox" checked /> Ask me before each click or entry</label>
+      <button id="run-task" class="primary" disabled>Run task</button>
+      <button id="stop-task" class="danger" type="button" hidden>Stop</button>
+    </form>
+
+    <div id="question" class="question" role="alertdialog" aria-labelledby="question-text" hidden>
+      <h3>Allow this action?</h3>
+      <p id="question-text"></p>
+      <div class="answers">
+        <button id="deny" type="button">Don't allow</button>
+        <button id="allow" class="primary" type="button">Allow</button>
+      </div>
     </div>
 
     <div class="logs-section">
-      <h3>Activity Log</h3>
-      <div id="logs" class="logs-container"></div>
+      <h3>Activity</h3>
+      <div id="logs" class="logs-container" role="log"></div>
     </div>
 
-    <div class="instructions">
-      <h3>Setup Instructions</h3>
+    <div id="setup" class="instructions">
+      <h3>Start the server</h3>
       <ol>
-        <li>Start the Python server: <code>python client/server.py</code></li>
-        <li>Run a task: <code>python client/agent.py "your task here"</code></li>
-        <li>Or use the test interface above</li>
+        <li><code>pip install -r client/requirements.txt</code></li>
+        <li><code>export ANTHROPIC_API_KEY=...</code></li>
+        <li><code>python client/server.py</code></li>
       </ol>
     </div>
 
-    <script src="../dist/sidepanel.bundle.js" type="module"></script>
+    <script src="index.js" type="module"></script>
   </body>
 </html>
